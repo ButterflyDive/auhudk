@@ -1,0 +1,30 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Virtual environments
+.venv
+
+# Local data (watchlist + saved reports)
+bot_data.db
+
+# Your positions (private; see src/weekly_close/holdings.py)
+holdings.txt
+
+# Generated reports, charts and logs
+output/
+
+# Local scratch / diagnostic scripts
+.tmp_*.py
+
+# Local editor/agent state
+.claude/worktrees/
+.claude/settings.local.json
+
+# Test coverage data
+.coverage
+htmlcov/

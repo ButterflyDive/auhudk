@@ -1,0 +1,387 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+"""The report as data: what a run found, before any of it is turned into text.
+
+`collect_report` (in ``builder.py``) fills a `WeeklyReport`; the renderers in
+``render.py`` turn it into Markdown and HTML, and it is saved next to them as
+JSON. A new output (web edition, HTML email, beginner mode) is one more
+renderer over the same data, with no re-parsing of Markdown.
+
+Conventions: changes and ratios are **fractions** (0.02 = 2%), amounts are
+in the stock's ``currency``, dates are ISO strings, and a missing value is
+``None``. Short sentences that are already worded by pure functions (the
+two-minute summary, price context) are kept as text, with Markdown emphasis.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
+from pathlib import Path
+from typing import Any, get_args, get_origin, get_type_hints
+
+SCHEMA_VERSION = 1
+
+
+@dataclass
+class Performance:
+    today: float | None = None
+    one_week: float | None = None
+    six_months: float | None = None
+
+
+@dataclass
+class IndexSnapshot:
+    label: str  # "Sweden"
+    name: str  # "OMXS30"
+    symbol: str | None = None  # the Yahoo symbol that had data, e.g. "^OMX"
+    performance: Performance | None = None  # None: no data
+    chart: str | None = None
+
+
+@dataclass
+class WorldMove:
+    name: str
+    symbol: str
+    change_kind: str  # "percent", or "points" for yields (shown in basis points)
+    unit: str
+    last: float
+    day: float | None
+    week: float | None
+    day_ratio: float | None
+    week_ratio: float | None
+
+
+@dataclass
+class WorldMarkets:
+    moves: list[WorldMove] = field(default_factory=list)
+    standouts: list[str] = field(default_factory=list)  # symbols, biggest weekly move first
+    missing: list[str] = field(default_factory=list)  # market names without data
+    threshold: float = 2.5
+    failed: bool = False  # the whole section could not be built
+
+
+@dataclass
+class RateRow:
+    name: str  # "Riksbank policy rate"
+    value: float  # a fraction: 0.0175 = 1.75%
+    week_change: float | None  # a fraction; shown in basis points
+    as_of: str  # ISO date of the latest observation
+
+
+@dataclass
+class RatesPanel:
+    """Swedish rates from the Riksbank (``rates.py``)."""
+
+    rows: list[RateRow] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)  # series without data
+    failed: bool = False  # no series could be fetched
+
+
+@dataclass
+class Event:
+    day: str  # ISO date
+    ticker: str
+    what: str  # "reports results", "goes ex-dividend"
+
+
+@dataclass
+class OverviewRow:
+    ticker: str
+    last: float
+    currency: str | None
+    one_week: float | None
+    six_months: float | None
+    # Daily closes over the same six months, oldest first: the sparkline and
+    # the web edition's interactive chart. Empty in reports saved before them.
+    dates: list[str] = field(default_factory=list)  # ISO dates
+    closes: list[float] = field(default_factory=list)
+
+
+@dataclass
+class Metrics:
+    pe_ratio: float | None = None
+    forward_pe: float | None = None
+    peg_ratio: float | None = None
+    eps: float | None = None
+    dividend_yield: float | None = None
+    market_cap: float | None = None
+    beta: float | None = None
+    fifty_two_week_low: float | None = None
+    fifty_two_week_high: float | None = None
+    average_volume: float | None = None
+    volatility: float | None = None  # 6 months, yearly rate
+    max_drawdown: float | None = None  # 6 months, negative fraction
+    momentum_12_1: float | None = None  # change from 12 months ago to 1 month ago
+    ev_to_ebit: float | None = None  # enterprise value / EBIT (last 12 months, else last year)
+    gross_profit_to_assets: float | None = None  # last year
+    roic: float | None = None  # return on invested capital, last year
+    operating_margin: float | None = None  # last year
+    operating_margin_change: float | None = None  # on the year before, as a fraction (0.012 = 1.2 pp)
+    f_score: int | None = None  # Piotroski F-score: checks passed
+    f_score_checks: int | None = None  # checks that could be made (9 when every line was there)
+    net_debt_to_ebitda: float | None = None  # negative: more cash than debt
+    interest_cover: float | None = None  # EBIT / interest expense
+    fcf_yield: float | None = None  # free cash flow / market cap
+    dividend_cover: float | None = None  # free cash flow / dividends paid
+
+
+@dataclass
+class NewsItem:
+    title: str
+    publisher: str
+    link: str
+    is_new: bool = False
+
+
+@dataclass
+class PressRelease:
+    day: str  # ISO date
+    title: str
+    link: str | None
+    financial_report: bool = False
+
+
+@dataclass
+class Company:
+    facts: list[str] = field(default_factory=list)  # sector, industry, country, website
+    summary: str | None = None  # first sentence of the business description
+
+
+@dataclass
+class Ownership:
+    institutions: float | None = None
+    insiders: float | None = None
+    major_holders: str | None = None
+
+
+@dataclass
+class InsiderTrade:
+    owner: str
+    transaction: str
+    shares: str
+    value: str
+
+
+@dataclass
+class InsiderPurchase:
+    """One purchase of shares from Finansinspektionen's insider register."""
+
+    day: str  # trade date, ISO
+    person: str
+    role: str
+    shares: float
+    price: float | None
+    currency: str | None
+    value: float | None  # shares x price, in ``currency``
+
+
+@dataclass
+class InsiderBuying:
+    purchases: list[InsiderPurchase] = field(default_factory=list)  # newest first
+    people: int = 0  # different insiders who bought in the window
+    cluster: bool = False  # several insiders bought: the strongest form of the signal
+    window_days: int = 14
+
+
+@dataclass
+class ShortInterest:
+    """Total reported short positions (0.1% or more), from Finansinspektionen."""
+
+    percent: float | None  # fraction of the shares; None: below 0.1% now
+    as_of: str | None  # date of the latest reported position, ISO
+    change: float | None = None  # on last week, as a fraction (0.012 = 1.2 pp); None: no earlier run
+
+
+@dataclass
+class AnalystRatings:
+    buy: int
+    hold: int
+    sell: int
+
+    @property
+    def total(self) -> int:
+        return self.buy + self.hold + self.sell
+
+
+@dataclass
+class Outlook:
+    summary: str = ""
+    strengths: str = ""
+    risks: str = ""
+    outlook: str = ""
+
+    @property
+    def rule_based(self) -> bool:
+        """Written by the fallback rules (``llm/client.py``) because no model answered."""
+        return self.summary.startswith("Automated fallback outlook")
+
+
+@dataclass
+class Score:
+    """One scorecard row: where the stock ranks in the watchlist, 1 to 5 (``report/scorecard.py``)."""
+
+    name: str  # "Value", "Quality", "Momentum", "Sentiment", "Risk"
+    value: int | None = None  # None: too few stocks with data to rank
+    previous: int | None = None  # the score in the newest earlier stored week, if any
+
+
+@dataclass
+class ThesisCheck:
+    text: str  # "operating margin 9.1% (rule: > 6.0%)"
+    holds: bool | None  # None: the number is missing
+
+
+@dataclass
+class Thesis:
+    """The user's own thesis for a stock and this week's check of its rule (``thesis.py``)."""
+
+    text: str | None = None  # "margin recovery"
+    watch: str | None = None  # the rule as written: "operating_margin > 6%"
+    checks: list[ThesisCheck] = field(default_factory=list)
+    holds: bool | None = None  # None: no rule, or a number is missing
+    note: str | None = None  # set when the rule could not be read
+
+
+@dataclass
+class EarningsSurprise:
+    quarter: str  # ISO date of the quarter's report
+    actual: float  # EPS
+    estimate: float  # analysts' average EPS estimate
+    surprise: float | None  # (actual - estimate) / |estimate|, a fraction
+
+
+@dataclass
+class EstimateRevisions:
+    period: str  # "this year" or "next quarter"
+    up_30d: int = 0  # analysts who raised their EPS estimate in the last 30 days
+    down_30d: int = 0  # ... and who cut it
+    change_90d: float | None = None  # change in the average estimate over 90 days, a fraction
+
+
+@dataclass
+class Estimates:
+    """Earnings surprise and estimate revisions from Yahoo (``estimates.py``)."""
+
+    surprise: EarningsSurprise | None = None
+    revisions: EstimateRevisions | None = None
+
+
+@dataclass
+class LensFigure:
+    key: str  # "nav_per_share", "loan_to_value", ...
+    label: str
+    unit: str  # "currency", "percent" (value is a fraction) or "times"
+    value: float
+    quote: str  # the report's own sentence the value came from
+
+
+@dataclass
+class SectorLens:
+    """Sector headline numbers read from the latest financial report (``sectors.py``)."""
+
+    kind: str  # "investment", "property" or "bank"
+    source_title: str
+    source_day: str  # ISO date of the report's release
+    figures: list[LensFigure] = field(default_factory=list)
+    price_to_nav: float | None = None  # negative: discount to NAV
+
+
+@dataclass
+class StockSnapshot:
+    ticker: str
+    name: str | None = None  # company name from Yahoo, e.g. "Sweco AB (publ)"
+    # Set when the section could not be built: "no_prices", or the error's type name.
+    error: str | None = None
+    currency: str | None = None
+    last_close: float | None = None
+    performance: Performance = field(default_factory=Performance)
+    context: list[str] = field(default_factory=list)
+    chart: str | None = None
+    metrics: Metrics = field(default_factory=Metrics)
+    news: list[NewsItem] = field(default_factory=list)
+    press_releases: list[PressRelease] = field(default_factory=list)
+    # Set when only an older release exists: "Nothing in the last 30 days."
+    press_note: str | None = None
+    company: Company = field(default_factory=Company)
+    ownership: Ownership | None = None
+    insider_trades: list[InsiderTrade] = field(default_factory=list)
+    insider_buying: InsiderBuying | None = None  # None: no purchases, or the register was unavailable
+    short_interest: ShortInterest | None = None
+    analysts: AnalystRatings | None = None
+    earnings: list[str] = field(default_factory=list)
+    estimates: Estimates | None = None  # None: Yahoo has no surprise or revision data
+    outlook_requested: bool = False
+    outlook: Outlook | None = None  # None with outlook_requested: unavailable
+    # Sentences on the numbers that moved since an earlier stored week (``history.py``).
+    changes: list[str] = field(default_factory=list)
+    changes_since: str | None = None  # "week 48": the week compared with; None: no earlier week
+    scorecard: list[Score] = field(default_factory=list)  # empty: no prices, or reports before the scorecard
+    signals: list[str] = field(default_factory=list)  # this week's events, plain sentences
+    thesis: Thesis | None = None  # None: no thesis in the watchlist
+    sector_lens: SectorLens | None = None  # investment companies, property companies and banks only
+
+    @property
+    def has_prices(self) -> bool:
+        return self.error is None
+
+
+@dataclass
+class WeeklyReport:
+    generated: str  # "YYYY-MM-DD HH:MM:SS", local time
+    week: int
+    week_year: int
+    prices_as_of: str  # ISO date of the last trading day
+    week_summary: list[str] = field(default_factory=list)
+    world: WorldMarkets = field(default_factory=WorldMarkets)
+    rates: RatesPanel | None = None  # None: reports from before the rates panel
+    indexes: list[IndexSnapshot] = field(default_factory=list)
+    indexes_failed: bool = False
+    coming_up: list[Event] = field(default_factory=list)
+    coming_up_days: int = 14
+    overview: list[OverviewRow] = field(default_factory=list)
+    overview_missing: list[str] = field(default_factory=list)
+    stocks: list[StockSnapshot] = field(default_factory=list)
+    insiders_failed: bool = False  # the insider register did not answer: no purchases is then unknown, not none
+    # What could not be fetched or read this run, for the reader: "Coming up", "ABC.ST: news".
+    problems: list[str] = field(default_factory=list)
+    schema_version: int = SCHEMA_VERSION
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), ensure_ascii=False, indent=1) + "\n"
+
+    @classmethod
+    def from_json(cls, text: str) -> WeeklyReport:
+        return _from_dict(cls, json.loads(text))
+
+    def save(self, path: Path) -> Path:
+        path = Path(path)
+        path.write_text(self.to_json(), encoding="utf-8")
+        return path
+
+    @classmethod
+    def load(cls, path: Path) -> WeeklyReport:
+        return cls.from_json(Path(path).read_text(encoding="utf-8"))
+
+
+def _from_dict(cls, data: dict[str, Any]):
+    """Rebuild nested dataclasses from ``asdict`` output; unknown keys are ignored."""
+    hints = get_type_hints(cls)
+    kwargs = {}
+    for item in fields(cls):
+        if item.name in data:
+            kwargs[item.name] = _convert(hints[item.name], data[item.name])
+    return cls(**kwargs)
+
+
+def _convert(hint, value):
+    if value is None:
+        return None
+    if is_dataclass(hint):
+        return _from_dict(hint, value)
+    origin = get_origin(hint)
+    args = [arg for arg in get_args(hint) if arg is not type(None)]
+    if origin is list and args:
+        return [_convert(args[0], item) for item in value]
+    if args and origin is not list:
+        # Optional[X] / X | None
+        return _convert(args[0], value)
+    return value

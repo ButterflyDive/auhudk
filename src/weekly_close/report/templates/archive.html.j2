@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Weekly Close: all editions</title>
+<link rel="alternate" type="application/atom+xml" title="The Weekly Close" href="feed.xml">
+<style>{{ style | safe }}</style>
+<style>{{ web_style | safe }}</style>
+</head>
+<body>
+<div class="page archive">
+{% if site_notice() %}<p class="site-notice" role="note">{{ site_notice() }}</p>{% endif %}
+<header class="masthead"><h1>The Weekly Close</h1><p>A weekly market briefing for a personal watchlist</p></header>
+<nav class="edition below" aria-label="More"><a href="dashboard/index.html">Dashboard: every stock, week by week</a><a href="feed.xml">Atom feed</a></nav>
+{% if editions %}
+{% set latest = editions[0] %}
+<section class="lead"><h2><a href="{{ latest.slug }}/index.html">Latest: week {{ latest.week }}, {{ latest.week_year }}</a></h2>
+<p class="hint">Prices as of {{ latest.prices_as_of | long_date }}</p>
+{% if latest.summary %}
+<dl class="brief">
+{% for label, text in latest.summary | map("summary_parts") %}
+<div><dt>{{ label }}</dt><dd>{{ text | inline_md | color_changes }}</dd></div>
+{% endfor %}
+</dl>
+{% endif %}
+</section>
+<section class="wide"><h2>All editions</h2>
+<table>
+<thead><tr><th>Edition</th><th>Prices as of</th><th>Stocks</th></tr></thead>
+<tbody>
+{% for edition in editions %}
+<tr><td><a href="{{ edition.slug }}/index.html">Week {{ edition.week }}, {{ edition.week_year }}</a></td><td>{{ edition.prices_as_of | long_date }}</td><td>{{ edition.stocks }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</section>
+{% else %}
+<p>No editions yet.</p>
+{% endif %}
+<footer>Takeaways and things to watch, never buy or sell calls. Not investment advice.</footer>
+</div>
+</body>
+</html>

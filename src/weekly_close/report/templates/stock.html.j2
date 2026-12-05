@@ -1,0 +1,244 @@
+{% set m = s.metrics %}
+{% set card = in_card | default(false) %}
+{% set explain = explanations.get(s.ticker, []) if explanations is defined else [] %}
+{% if not card %}
+<article id="stock-{{ s.ticker | anchor }}"><h2>{{ s.ticker }}</h2>
+{% endif %}
+{% if s.error == "no_prices" %}
+<p>Unable to fetch price history.</p>
+{% elif s.error %}
+<p>This stock could not be processed for this report ({{ s.error }}). The other sections are unaffected.</p>
+{% else %}
+{% if not card %}
+<h3>Performance</h3>
+<ul>
+<li>Today: {{ change(s.performance.today) }}</li>
+<li>1 week: {{ change(s.performance.one_week) }}</li>
+<li>6 months: {{ change(s.performance.six_months) }}</li>
+</ul>
+<p><strong>Last close{{ tip("last_close") }}:</strong> {{ s.last_close | currency(s.currency) }}</p>
+{% endif %}
+{% if s.context and (not card or s.signals or s.changes or s.context | length > 1) %}
+<ul>
+{% for line in s.context %}
+<li>{{ line }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.changes %}
+<h3>What changed since {{ s.changes_since }}</h3>
+<ul>
+{% for line in s.changes %}
+<li>{{ line }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.scorecard and not card %}
+<h3>Scorecard</h3>
+<p><em>Rank in your watchlist, 1 (lowest) to 5 (highest). Risk 5 is the bumpiest ride.</em></p>
+<ul>
+{% for score in s.scorecard %}
+<li>{{ score.name }}: {{ score | score_text }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.thesis and not card %}
+<h3>Your thesis</h3>
+{% if s.thesis.text %}
+<p><em>{{ s.thesis.text }}</em></p>
+{% endif %}
+{% if s.thesis.checks %}
+<ul>
+{% for c in s.thesis.checks %}
+<li><strong>{{ c.holds | verdict }}:</strong> {{ c.text }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.thesis.note %}
+<p>{{ s.thesis.note }}</p>
+{% endif %}
+{% endif %}
+{% if s.chart %}
+<h3>Recent price chart</h3>
+<p><img src="{{ s.chart }}" alt="{{ s.ticker }} last 30 days"></p>
+{% endif %}
+<h3>Metrics</h3>
+{% set rows = namespace(shown=[], missing=[]) %}
+{% set value %}{{ m.pe_ratio | ratio }}{% endset %}
+{% set rows.shown = rows.shown + [("P/E ratio", tip("pe_ratio"), value)] %}
+{% set value %}{{ m.forward_pe | ratio }}{% endset %}
+{% set rows.shown = rows.shown + [("Forward P/E", tip("forward_pe"), value)] %}
+{% set value %}{{ m.ev_to_ebit | ratio }}{% endset %}
+{% set rows.shown = rows.shown + [("EV/EBIT", tip("ev_to_ebit"), value)] %}
+{% set value %}{{ m.peg_ratio | ratio }}{% endset %}
+{% set rows.shown = rows.shown + [("PEG ratio", tip("peg_ratio"), value)] %}
+{% set value %}{{ m.eps | currency(s.currency) }}{% endset %}
+{% set rows.shown = rows.shown + [("EPS", tip("eps"), value)] %}
+{% set value %}{{ m.dividend_yield | percent }}{% endset %}
+{% set rows.shown = rows.shown + [("Dividend yield", tip("dividend_yield"), value)] %}
+{% set value %}{{ m.market_cap | compact(s.currency) }}{% endset %}
+{% set rows.shown = rows.shown + [("Market cap", tip("market_cap"), value)] %}
+{% set value %}{{ m.gross_profit_to_assets | percent }}{% endset %}
+{% set rows.shown = rows.shown + [("Gross profit to assets", tip("gross_profit_to_assets"), value)] %}
+{% set value %}{{ m.roic | percent }}{% endset %}
+{% set rows.shown = rows.shown + [("Return on invested capital (ROIC)", tip("roic"), value)] %}
+{% set value %}{{ m.operating_margin | percent }}{% if m.operating_margin_change is not none %} ({{ m.operating_margin_change | points }} on the year before){% endif %}{% endset %}
+{% set rows.shown = rows.shown + [("Operating margin", tip("operating_margin"), value)] %}
+{% set value %}{{ m.beta | ratio }}{% endset %}
+{% set rows.shown = rows.shown + [("Beta", tip("beta"), value)] %}
+{% set value %}{{ m.fifty_two_week_low | currency(s.currency) }} – {{ m.fifty_two_week_high | currency(s.currency) }}{% endset %}
+{% set rows.shown = rows.shown + [("52-week range", tip("range_52w"), value)] %}
+{% set value %}{{ m.average_volume | compact }} shares/day{% endset %}
+{% set rows.shown = rows.shown + [("Average volume", tip("average_volume"), value)] %}
+{% set value %}{{ m.volatility | percent }}{% endset %}
+{% set rows.shown = rows.shown + [("Volatility (6 months, yearly rate)", tip("volatility"), value)] %}
+{% set value %}{{ change(m.max_drawdown) }}{% endset %}
+{% set rows.shown = rows.shown + [("Largest fall from a high (6 months)", tip("max_drawdown"), value)] %}
+{% set value %}{{ change(m.momentum_12_1) }}{% endset %}
+{% set rows.shown = rows.shown + [("Momentum (12 months, skipping the last month)", tip("momentum_12_1"), value)] %}
+{% set value %}{{ m | f_score }}{% endset %}
+{% set rows.shown = rows.shown + [("Piotroski F-score", "", value)] %}
+{% set value %}{{ m.net_debt_to_ebitda | net_debt }}{% endset %}
+{% set rows.shown = rows.shown + [("Net debt / EBITDA", "", value)] %}
+{% set value %}{{ m.interest_cover | times }}{% endset %}
+{% set rows.shown = rows.shown + [("Interest cover", "", value)] %}
+{% set value %}{{ m.fcf_yield | percent }}{% endset %}
+{% set rows.shown = rows.shown + [("Free cash flow yield", "", value)] %}
+{% set value %}{{ m.dividend_cover | times }}{% endset %}
+{% set rows.shown = rows.shown + [("Dividend cover (free cash flow)", "", value)] %}
+<ul class="metrics">
+{% for label, term, value in rows.shown %}
+{% if not card %}
+<li>{{ label }}{{ term }}: {{ value }}</li>
+{% elif "N/A" in value %}
+{% set rows.missing = rows.missing + [label] %}
+{% else %}
+<li><span>{{ label }}{{ term }}</span><span>{{ value }}</span></li>
+{% endif %}
+{% endfor %}
+</ul>
+{% if rows.missing %}
+<p class="hint">Not available: {{ rows.missing | join(", ") }}.</p>
+{% endif %}
+{% if explain and not card %}
+<div class="plain"><h3>What this means</h3>
+<ul>
+{% for line in explain %}
+<li>{{ line.text }}{{ tip(line.term) }}</li>
+{% endfor %}
+</ul>
+</div>
+{% endif %}
+{% if s.sector_lens %}
+{% set lens = s.sector_lens %}
+<h3>Sector lens: {{ lens.kind | lens_name }}</h3>
+<ul>
+{% for f in lens.figures %}
+<li>{{ f.label }}: <strong>{{ f | lens_value(s.currency) }}</strong>{% if f.key == "nav_per_share" and lens.price_to_nav is not none %} (the share trades at {{ lens.price_to_nav | nav_gap }}){% endif %}<br><em>"{{ f.quote }}"</em></li>
+{% endfor %}
+</ul>
+<p><em>From {{ lens.source_title }} ({{ lens.source_day }}), read by the AI and checked against the quoted text.</em></p>
+{% endif %}
+{% if s.news %}
+<h3>Recent news</h3>
+<ul>
+{% for item in s.news %}
+<li>{% if item.is_new %}<strong>New</strong> · {% endif %}<a href="{{ item.link }}">{{ item.title }}</a> — {{ item.publisher }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.press_releases %}
+<h3>Press releases</h3>
+<ul>
+{% for pr in s.press_releases %}
+<li>{% if s.press_note %}{{ s.press_note }} Latest: {% endif %}{{ pr.day }} · {% if pr.link %}<a href="{{ pr.link }}">{{ pr.title }}</a>{% else %}{{ pr.title }}{% endif %}{% if pr.financial_report %} <em>(financial report)</em>{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.company.facts or s.company.summary %}
+<h3>Company</h3>
+{% if s.company.facts %}
+<p>{{ s.company.facts | join(" · ") }}</p>
+{% endif %}
+{% if s.company.summary %}
+<p>{{ s.company.summary }}</p>
+{% endif %}
+{% endif %}
+{% if s.ownership %}
+<h3>Ownership</h3>
+<ul>
+<li>Institutions: {{ s.ownership.institutions | percent }}</li>
+<li>Insiders: {{ s.ownership.insiders | percent }}</li>
+{% if s.ownership.major_holders %}
+<li>Major holders: {{ s.ownership.major_holders }}</li>
+{% endif %}
+</ul>
+{% endif %}
+{% if s.insider_trades %}
+<h3>Insider activity</h3>
+<ul>
+{% for t in s.insider_trades %}
+<li>{{ t.owner }}: {{ t.transaction }} ({{ t.shares }} shares, {{ t.value }})</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if s.insider_buying %}
+<h3>Insider purchases{{ tip("insider_purchases") }}</h3>
+{% if s.insider_buying.cluster %}
+<p><strong>Cluster buy:</strong> {{ s.insider_buying.people }} different insiders bought shares in the last {{ s.insider_buying.window_days }} days.</p>
+{% endif %}
+<ul>
+{% for p in s.insider_buying.purchases %}
+<li>{{ p.day }} · {{ p.person }}{% if p.role %} ({{ p.role }}){% endif %} bought {{ p.shares | count }} shares{% if p.value is not none %} for {{ p.value | compact(p.currency) }}{% endif %}</li>
+{% endfor %}
+</ul>
+<p><em>Source: Finansinspektionen, purchases published in the last {{ s.insider_buying.window_days }} days.</em></p>
+{% endif %}
+{% if s.short_interest %}
+{% set si = s.short_interest %}
+<h3>Short interest{{ tip("short_interest") }}</h3>
+<ul><li>{% if si.percent is not none %}{{ si.percent | percent }} of the shares sold short{% else %}Below 0.1% (no reported positions){% endif %}{% if si.change is not none %} ({{ si.change | points }} on last week){% endif %}{% if si.as_of %}, latest position {{ si.as_of }}{% endif %}</li></ul>
+<p><em>Source: Finansinspektionen, net short positions of 0.1% or more.</em></p>
+{% endif %}
+{% if s.analysts %}
+<h3>Analyst ratings{{ tip("analyst_ratings") }}</h3>
+<ul><li>{{ s.analysts.buy }} buy · {{ s.analysts.hold }} hold · {{ s.analysts.sell }} sell ({{ s.analysts.total }} analysts)</li></ul>
+{% endif %}
+{% if s.estimates %}
+{% set e = s.estimates %}
+<h3>Earnings and estimates</h3>
+<ul>
+{% if e.surprise %}
+<li>Latest results ({{ e.surprise.quarter }}): EPS {{ e.surprise.actual | ratio }} against an estimate of {{ e.surprise.estimate | ratio }}{% if e.surprise.surprise is not none %}, {{ colored(e.surprise.surprise | direction, e.surprise.surprise | surprise) }}{% endif %}</li>
+{% endif %}
+{% if e.revisions %}
+<li>Estimates for {{ e.revisions.period }}: {{ e.revisions.up_30d }} raised and {{ e.revisions.down_30d }} cut in the last 30 days{% if e.revisions.change_90d is not none %}; the average moved {{ colored(e.revisions.change_90d | signed | text_direction, e.revisions.change_90d | revision) }} in 90 days{% endif %}</li>
+{% endif %}
+</ul>
+{% endif %}
+{% if s.earnings %}
+<h3>Earnings calendar</h3>
+<ul>
+{% for line in s.earnings %}
+<li>{{ line }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{# The rules' stand-in for a missing AI answer says nothing the card doesn't. #}
+{% if s.outlook_requested and not (card and s.outlook and s.outlook.rule_based) %}
+<h3>AI outlook</h3>
+{% if s.outlook %}
+{% if s.outlook.summary %}
+<p><strong>Summary:</strong> {{ s.outlook.summary }}</p>
+{% endif %}
+{% for label, text in [("Strengths", s.outlook.strengths), ("Risks", s.outlook.risks), ("Outlook", s.outlook.outlook)] if text %}
+<p><strong>{{ label }}:</strong><br>{{ text }}</p>
+{% endfor %}
+{% else %}
+<p>AI outlook unavailable right now. The report still includes the latest market data and ownership summary.</p>
+{% endif %}
+{% endif %}
+{% endif %}
+{% if not card %}
+</article>
+{% endif %}

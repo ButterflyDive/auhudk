@@ -1,0 +1,56 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+[project]
+name = "weekly-close"
+version = "0.2.0"
+description = "Market briefing for a personal watchlist, with a focus on Swedish equities."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+dependencies = [
+    "yfinance>=1.4.1",
+    "matplotlib>=3.8.0",
+    "markdown>=3.11.4",
+    "jinja2>=3.1",
+    "truststore>=0.10",
+]
+
+[project.optional-dependencies]
+pdf = [
+    "pdfminer.six>=20221105"
+]
+
+[project.scripts]
+weekly-close = "weekly_close.cli:run"
+
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# The report templates ship with the package (read through jinja2.PackageLoader).
+"weekly_close.report" = ["templates/*.j2", "templates/*.js", "glossary.toml"]
+
+[tool.ruff]
+target-version = "py314"
+extend-exclude = [".claude"]
+
+[tool.ruff.lint]
+# Ruff's defaults (syntax errors, undefined names, unused imports and
+# variables, bare except, comparisons to None), plus bugbear (B: likely
+# bugs), pyupgrade (UP: current syntax for Python 3.14) and simplify (SIM).
+# Layout and line length are not enforced.
+select = ["E4", "E7", "E9", "F", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Nested `with patch(...)` blocks read better than one long combined line.
+"tests/**" = ["SIM117"]
+
+[tool.mypy]
+# Run in CI as a non-blocking check for now (see the "typecheck" job).
+python_version = "3.14"
+files = ["src"]
+ignore_missing_imports = true

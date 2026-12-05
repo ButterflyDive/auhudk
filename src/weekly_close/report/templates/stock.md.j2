@@ -1,0 +1,223 @@
+## {{ s.ticker }}
+
+{% if s.error == "no_prices" %}
+Unable to fetch price history.
+{% elif s.error %}
+This stock could not be processed for this report ({{ s.error }}). The other sections are unaffected.
+{% else %}
+### Performance
+
+- Today: {{ s.performance.today | signed }}
+- 1 week: {{ s.performance.one_week | signed }}
+- 6 months: {{ s.performance.six_months | signed }}
+
+**Last close:** {{ s.last_close | currency(s.currency) }}
+
+{% for line in s.context %}
+- {{ line }}
+{% endfor %}
+{% if s.context %}
+
+{% endif %}
+{% if s.changes %}
+### What changed since {{ s.changes_since }}
+
+{% for line in s.changes %}
+- {{ line }}
+{% endfor %}
+
+{% endif %}
+{% if s.scorecard %}
+### Scorecard
+
+*Rank in your watchlist, 1 (lowest) to 5 (highest). Risk 5 is the bumpiest ride.*
+
+{% for score in s.scorecard %}
+- {{ score.name }}: {{ score | score_text }}
+{% endfor %}
+
+{% endif %}
+{% if s.thesis %}
+### Your thesis
+
+{% if s.thesis.text %}
+*{{ s.thesis.text }}*
+
+{% endif %}
+{% for c in s.thesis.checks %}
+- {{ c.holds | verdict }}: {{ c.text }}
+{% endfor %}
+{% if s.thesis.note %}
+{{ s.thesis.note }}
+{% endif %}
+
+{% endif %}
+{% if s.chart %}
+### Recent price chart
+
+![{{ s.ticker }} last 30 days]({{ s.chart }})
+
+{% endif %}
+### Metrics
+
+- P/E ratio: {{ m.pe_ratio | ratio }}
+- Forward P/E: {{ m.forward_pe | ratio }}
+- EV/EBIT: {{ m.ev_to_ebit | ratio }}
+- PEG ratio: {{ m.peg_ratio | ratio }}
+- EPS: {{ m.eps | currency(s.currency) }}
+- Dividend yield: {{ m.dividend_yield | percent }}
+- Market cap: {{ m.market_cap | compact(s.currency) }}
+- Gross profit to assets: {{ m.gross_profit_to_assets | percent }}
+- Return on invested capital (ROIC): {{ m.roic | percent }}
+- Operating margin: {{ m.operating_margin | percent }}{% if m.operating_margin_change is not none %} ({{ m.operating_margin_change | points }} on the year before){% endif %}
+
+- Beta: {{ m.beta | ratio }}
+- 52-week range: {{ m.fifty_two_week_low | currency(s.currency) }} – {{ m.fifty_two_week_high | currency(s.currency) }}
+- Average volume: {{ m.average_volume | compact }} shares/day
+- Volatility (6 months, yearly rate): {{ m.volatility | percent }}
+- Largest fall from a high (6 months): {{ m.max_drawdown | signed }}
+- Momentum (12 months, skipping the last month): {{ m.momentum_12_1 | signed }}
+- Piotroski F-score: {{ m | f_score }}
+- Net debt / EBITDA: {{ m.net_debt_to_ebitda | net_debt }}
+- Interest cover: {{ m.interest_cover | times }}
+- Free cash flow yield: {{ m.fcf_yield | percent }}
+- Dividend cover (free cash flow): {{ m.dividend_cover | times }}
+
+{% if explain %}
+#### What this means
+
+{% for line in explain %}
+- {{ line.text }}
+{% endfor %}
+
+{% endif %}
+{% if s.sector_lens %}
+{% set lens = s.sector_lens %}
+### Sector lens: {{ lens.kind | lens_name }}
+
+{% for f in lens.figures %}
+- {{ f.label }}: {{ f | lens_value(s.currency) }}{% if f.key == "nav_per_share" and lens.price_to_nav is not none %} (the share trades at {{ lens.price_to_nav | nav_gap }}){% endif %} · *"{{ f.quote }}"*
+{% endfor %}
+
+*From {{ lens.source_title }} ({{ lens.source_day }}), read by the AI and checked against the quoted text.*
+
+{% endif %}
+{% if s.news %}
+### Recent news
+
+{% for item in s.news %}
+- {% if item.is_new %}**New** · {% endif %}[{{ item.title }}]({{ item.link }}) — {{ item.publisher }}
+{% endfor %}
+
+{% endif %}
+{% if s.press_releases %}
+### Press releases
+
+{% for pr in s.press_releases %}
+- {% if s.press_note %}{{ s.press_note }} Latest: {% endif %}{{ pr.day }} · {% if pr.link %}[{{ pr.title }}]({{ pr.link }}){% else %}{{ pr.title }}{% endif %}{% if pr.financial_report %} *(financial report)*{% endif %}
+
+{% endfor %}
+
+{% endif %}
+{% if s.company.facts or s.company.summary %}
+### Company
+
+{% if s.company.facts %}
+{{ s.company.facts | join(" · ") }}
+
+{% endif %}
+{% if s.company.summary %}
+{{ s.company.summary }}
+
+{% endif %}
+{% endif %}
+{% if s.ownership %}
+### Ownership
+
+- Institutions: {{ s.ownership.institutions | percent }}
+- Insiders: {{ s.ownership.insiders | percent }}
+{% if s.ownership.major_holders %}
+- Major holders: {{ s.ownership.major_holders }}
+{% endif %}
+
+{% endif %}
+{% if s.insider_trades %}
+### Insider activity
+
+{% for t in s.insider_trades %}
+- {{ t.owner }}: {{ t.transaction }} ({{ t.shares }} shares, {{ t.value }})
+{% endfor %}
+
+{% endif %}
+{% if s.insider_buying %}
+### Insider purchases
+
+{% if s.insider_buying.cluster %}
+**Cluster buy:** {{ s.insider_buying.people }} different insiders bought shares in the last {{ s.insider_buying.window_days }} days.
+
+{% endif %}
+{% for p in s.insider_buying.purchases %}
+- {{ p.day }} · {{ p.person }}{% if p.role %} ({{ p.role }}){% endif %} bought {{ p.shares | count }} shares{% if p.value is not none %} for {{ p.value | compact(p.currency) }}{% endif %}
+
+{% endfor %}
+
+*Source: Finansinspektionen, purchases published in the last {{ s.insider_buying.window_days }} days.*
+
+{% endif %}
+{% if s.short_interest %}
+{% set si = s.short_interest %}
+### Short interest
+
+- {% if si.percent is not none %}{{ si.percent | percent }} of the shares sold short{% else %}Below 0.1% (no reported positions){% endif %}{% if si.change is not none %} ({{ si.change | points }} on last week){% endif %}{% if si.as_of %}, latest position {{ si.as_of }}{% endif %}
+
+
+*Source: Finansinspektionen, net short positions of 0.1% or more.*
+
+{% endif %}
+{% if s.analysts %}
+### Analyst ratings
+
+- {{ s.analysts.buy }} buy · {{ s.analysts.hold }} hold · {{ s.analysts.sell }} sell ({{ s.analysts.total }} analysts)
+
+{% endif %}
+{% if s.estimates %}
+{% set e = s.estimates %}
+### Earnings and estimates
+
+{% if e.surprise %}
+- Latest results ({{ e.surprise.quarter }}): EPS {{ e.surprise.actual | ratio }} against an estimate of {{ e.surprise.estimate | ratio }}{% if e.surprise.surprise is not none %}, {{ e.surprise.surprise | surprise }}{% endif %}
+
+{% endif %}
+{% if e.revisions %}
+- Estimates for {{ e.revisions.period }}: {{ e.revisions.up_30d }} raised and {{ e.revisions.down_30d }} cut in the last 30 days{% if e.revisions.change_90d is not none %}; the average moved {{ e.revisions.change_90d | revision }} in 90 days{% endif %}
+
+{% endif %}
+
+{% endif %}
+{% if s.earnings %}
+### Earnings calendar
+
+{% for line in s.earnings %}
+- {{ line }}
+{% endfor %}
+
+{% endif %}
+{% if s.outlook_requested %}
+### AI outlook
+
+{% if s.outlook %}
+{% if s.outlook.summary %}
+**Summary:** {{ s.outlook.summary }}
+{% endif %}
+{% for label, text in [("Strengths", s.outlook.strengths), ("Risks", s.outlook.risks), ("Outlook", s.outlook.outlook)] if text %}
+
+**{{ label }}:**
+{{ text }}
+{% endfor %}
+
+{% else %}
+AI outlook unavailable right now. The report still includes the latest market data and ownership summary.
+
+{% endif %}
+{% endif %}
+{% endif %}
